@@ -1,6 +1,6 @@
 /**
      * @license
-     * KLineChart v10.1.1-vfat.1
+     * KLineChart v10.1.1-vfat.2
      * Copyright (c) 2019 lihu.
      * Licensed under Apache License 2.0 https://www.apache.org/licenses/LICENSE-2.0
      */
@@ -513,7 +513,7 @@ function logError(api, invalidParam, append) {
     log('%c😟 klinecharts error%c %s%s%s', 'padding:3px 4px;border-radius:2px;color:#ffffff;background-color:#F92855;', 'color:#F92855;', api, invalidParam, append );
 }
 function logTag() {
-    log('%c❤️ Welcome to klinecharts. Version is 10.1.1-vfat.1', 'border-radius:4px;border:dashed 1px #1677FF;line-height:70px;padding:0 20px;margin:16px 0;font-size:14px;color:#1677FF;', '', '', '', '');
+    log('%c❤️ Welcome to klinecharts. Version is 10.1.1-vfat.2', 'border-radius:4px;border:dashed 1px #1677FF;line-height:70px;padding:0 20px;margin:16px 0;font-size:14px;color:#1677FF;', '', '', '', '');
 }
 
 /**
@@ -1728,6 +1728,13 @@ var EventHandlerImp = /** @class */ (function () {
         if (moveEvent.button !== MouseEventButton.Left) {
             return;
         }
+        if (this._mouseMoveStartCoordinate === null) {
+            return;
+        }
+        if (moveEvent.isTrusted && (moveEvent.buttons & 1) === 0) {
+            this._mouseUpHandler(moveEvent);
+            return;
+        }
         var moveInfo = this._mouseTouchMoveWithDownInfo(this._getCoordinate(moveEvent), this._mouseMoveStartCoordinate);
         var manhattanDistance = moveInfo.manhattanDistance;
         if (manhattanDistance >= ManhattanDistance.CancelClick) {
@@ -1899,6 +1906,7 @@ var EventHandlerImp = /** @class */ (function () {
         }
     };
     EventHandlerImp.prototype._mouseDownHandler = function (downEvent) {
+        var _a;
         if (downEvent.button === MouseEventButton.Right) {
             this._preventDefault(downEvent);
             this._processEvent(this._makeCompatEvent(downEvent), this._handler.mouseRightClickEvent);
@@ -1918,14 +1926,15 @@ var EventHandlerImp = /** @class */ (function () {
             this._unsubscribeRootMouseEvents = null;
         }
         {
+            var dragEventTarget_1 = (_a = this._target.ownerDocument.defaultView) !== null && _a !== void 0 ? _a : rootElement;
             var boundMouseMoveWithDownHandler_1 = this._mouseMoveWithDownHandler.bind(this);
             var boundMouseUpHandler_1 = this._mouseUpHandler.bind(this);
             this._unsubscribeRootMouseEvents = function () {
-                rootElement.removeEventListener('mousemove', boundMouseMoveWithDownHandler_1);
-                rootElement.removeEventListener('mouseup', boundMouseUpHandler_1);
+                dragEventTarget_1.removeEventListener('mousemove', boundMouseMoveWithDownHandler_1, true);
+                dragEventTarget_1.removeEventListener('mouseup', boundMouseUpHandler_1, true);
             };
-            rootElement.addEventListener('mousemove', boundMouseMoveWithDownHandler_1);
-            rootElement.addEventListener('mouseup', boundMouseUpHandler_1);
+            dragEventTarget_1.addEventListener('mousemove', boundMouseMoveWithDownHandler_1, true);
+            dragEventTarget_1.addEventListener('mouseup', boundMouseUpHandler_1, true);
         }
         this._mousePressed = true;
         if (this._firesTouchEvents(downEvent)) {
@@ -2345,6 +2354,7 @@ var Event = /** @class */ (function () {
         // 用来记录捏合缩放的尺寸
         this._pinchScale = 1;
         this._mouseDownWidget = null;
+        this._touchDownWidget = null;
         this._prevYAxisRanges = new Map();
         this._xAxisStartScaleCoordinate = null;
         this._xAxisStartScaleDistance = 0;
@@ -2626,44 +2636,45 @@ var Event = /** @class */ (function () {
         return false;
     };
     Event.prototype.pressedMouseMoveEvent = function (e) {
-        var _a, _b;
-        if (this._mouseDownWidget !== null && this._mouseDownWidget.getName() === WidgetNameConstants.SEPARATOR) {
-            return this._mouseDownWidget.dispatchEvent('pressedMouseMoveEvent', e);
-        }
-        // An axis keeps its pressed drag until release, so dragging past the axis bounds
-        // keeps scrolling or scaling instead of stopping (#794).
         var downWidget = this._mouseDownWidget;
-        if (downWidget !== null) {
-            switch (downWidget.getName()) {
-                case WidgetNameConstants.X_AXIS: {
-                    return this._processXAxisScrollingEvent(downWidget, this._makeWidgetEvent(e, downWidget));
-                }
-                case WidgetNameConstants.Y_AXIS: {
-                    return this._processYAxisScalingEvent(downWidget, this._makeWidgetEvent(e, downWidget));
-                }
-            }
+        if (downWidget === null) {
+            return false;
         }
-        var _c = this._findWidgetByEvent(e), pane = _c.pane, widget = _c.widget;
-        if (widget !== null && ((_a = this._mouseDownWidget) === null || _a === void 0 ? void 0 : _a.getPane().getId()) === (pane === null || pane === void 0 ? void 0 : pane.getId()) && ((_b = this._mouseDownWidget) === null || _b === void 0 ? void 0 : _b.getName()) === widget.getName()) {
-            var event_3 = this._makeWidgetEvent(e, widget);
-            var name_4 = widget.getName();
-            switch (name_4) {
-                case WidgetNameConstants.MAIN: {
-                    var crosshair = void 0;
-                    var consumed = widget.dispatchEvent('pressedMouseMoveEvent', event_3);
-                    if (!consumed) {
-                        this._processMainScrollingEvent(widget, event_3);
-                    }
-                    else {
-                        // Explicitly update overlay when event was consumed (e.g., continuous drawing)
-                        this._chart.updatePane(1 /* UpdateLevel.Overlay */);
-                    }
-                    if (!consumed || widget.getForceCursor() === 'pointer') {
-                        crosshair = { x: event_3.x, y: event_3.y, paneId: pane === null || pane === void 0 ? void 0 : pane.getId() };
-                    }
-                    this._chart.getChartStore().setCrosshair(crosshair, { forceInvalidate: true });
-                    return consumed;
+        if (downWidget.getName() === WidgetNameConstants.SEPARATOR) {
+            return downWidget.dispatchEvent('pressedMouseMoveEvent', e);
+        }
+        // Keep the pressed drag bound to the widget where it started until release, so dragging
+        // past a pane or axis boundary keeps panning or scaling instead of stopping or jumping.
+        switch (downWidget.getName()) {
+            case WidgetNameConstants.X_AXIS: {
+                return this._processXAxisScrollingEvent(downWidget, this._makeWidgetEvent(e, downWidget));
+            }
+            case WidgetNameConstants.Y_AXIS: {
+                return this._processYAxisScalingEvent(downWidget, this._makeWidgetEvent(e, downWidget));
+            }
+            case WidgetNameConstants.MAIN: {
+                if (this._chart.getDrawPaneById(downWidget.getPane().getId()) === null) {
+                    return false;
                 }
+                var event_3 = this._makeWidgetEvent(e, downWidget);
+                var crosshair = void 0;
+                var consumed = downWidget.dispatchEvent('pressedMouseMoveEvent', event_3);
+                if (!consumed) {
+                    this._processMainScrollingEvent(downWidget, event_3);
+                }
+                else {
+                    // Explicitly update overlay when event was consumed (e.g., continuous drawing)
+                    this._chart.updatePane(1 /* UpdateLevel.Overlay */);
+                }
+                if (!consumed || downWidget.getForceCursor() === 'pointer') {
+                    var _a = this._findWidgetByEvent(e), hoveredPane = _a.pane, hoveredWidget = _a.widget;
+                    if (hoveredWidget !== null && hoveredWidget.getName() === WidgetNameConstants.MAIN) {
+                        var hoveredEvent = this._makeWidgetEvent(e, hoveredWidget);
+                        crosshair = { x: hoveredEvent.x, y: hoveredEvent.y, paneId: hoveredPane === null || hoveredPane === void 0 ? void 0 : hoveredPane.getId() };
+                    }
+                }
+                this._chart.getChartStore().setCrosshair(crosshair, { forceInvalidate: true });
+                return consumed;
             }
         }
         return false;
@@ -2674,8 +2685,8 @@ var Event = /** @class */ (function () {
         var consumed = false;
         if (widget !== null) {
             var event_4 = this._makeWidgetEvent(e, widget);
-            var name_5 = widget.getName();
-            switch (name_5) {
+            var name_4 = widget.getName();
+            switch (name_4) {
                 case WidgetNameConstants.MAIN:
                 case WidgetNameConstants.SEPARATOR:
                 case WidgetNameConstants.X_AXIS:
@@ -2711,8 +2722,8 @@ var Event = /** @class */ (function () {
         var consumed = false;
         if (widget !== null) {
             var event_6 = this._makeWidgetEvent(e, widget);
-            var name_6 = widget.getName();
-            switch (name_6) {
+            var name_5 = widget.getName();
+            switch (name_5) {
                 case WidgetNameConstants.MAIN:
                 case WidgetNameConstants.X_AXIS:
                 case WidgetNameConstants.Y_AXIS: {
@@ -2729,8 +2740,8 @@ var Event = /** @class */ (function () {
     Event.prototype.mouseDoubleClickEvent = function (e) {
         var widget = this._findWidgetByEvent(e).widget;
         if (widget !== null) {
-            var name_7 = widget.getName();
-            switch (name_7) {
+            var name_6 = widget.getName();
+            switch (name_6) {
                 case WidgetNameConstants.MAIN: {
                     var event_7 = this._makeWidgetEvent(e, widget);
                     return widget.dispatchEvent('mouseDoubleClickEvent', event_7);
@@ -2761,11 +2772,12 @@ var Event = /** @class */ (function () {
     Event.prototype.touchStartEvent = function (e) {
         var _a;
         var _b = this._findWidgetByEvent(e), pane = _b.pane, widget = _b.widget;
+        this._touchDownWidget = widget;
         if (widget !== null) {
             var event_8 = this._makeWidgetEvent(e, widget);
             (_a = event_8.preventDefault) === null || _a === void 0 ? void 0 : _a.call(event_8);
-            var name_8 = widget.getName();
-            switch (name_8) {
+            var name_7 = widget.getName();
+            switch (name_7) {
                 case WidgetNameConstants.MAIN: {
                     var chartStore = this._chart.getChartStore();
                     if (widget.dispatchEvent('mouseDownEvent', event_8)) {
@@ -2807,23 +2819,27 @@ var Event = /** @class */ (function () {
         return false;
     };
     Event.prototype.touchMoveEvent = function (e) {
-        var _a, _b, _c;
-        var _d = this._findWidgetByEvent(e), pane = _d.pane, widget = _d.widget;
+        var _a, _b, _c, _d;
+        var widget = (_a = this._touchDownWidget) !== null && _a !== void 0 ? _a : this._findWidgetByEvent(e).widget;
         if (widget !== null) {
+            var pane = widget.getPane();
             var event_9 = this._makeWidgetEvent(e, widget);
-            var name_9 = widget.getName();
+            var name_8 = widget.getName();
             var chartStore = this._chart.getChartStore();
-            switch (name_9) {
+            switch (name_8) {
                 case WidgetNameConstants.MAIN: {
+                    if (this._chart.getDrawPaneById(pane.getId()) === null) {
+                        return false;
+                    }
                     if (widget.dispatchEvent('pressedMouseMoveEvent', event_9)) {
-                        (_a = event_9.preventDefault) === null || _a === void 0 ? void 0 : _a.call(event_9);
+                        (_b = event_9.preventDefault) === null || _b === void 0 ? void 0 : _b.call(event_9);
                         chartStore.setCrosshair(undefined, { notInvalidate: true });
                         this._chart.updatePane(1 /* UpdateLevel.Overlay */);
                         return true;
                     }
                     if (this._touchCoordinate !== null) {
-                        (_b = event_9.preventDefault) === null || _b === void 0 ? void 0 : _b.call(event_9);
-                        chartStore.setCrosshair({ x: event_9.x, y: event_9.y, paneId: pane === null || pane === void 0 ? void 0 : pane.getId() });
+                        (_c = event_9.preventDefault) === null || _c === void 0 ? void 0 : _c.call(event_9);
+                        chartStore.setCrosshair({ x: event_9.x, y: event_9.y, paneId: pane.getId() });
                     }
                     else {
                         this._processMainScrollingEvent(widget, event_9);
@@ -2831,7 +2847,7 @@ var Event = /** @class */ (function () {
                     return true;
                 }
                 case WidgetNameConstants.X_AXIS: {
-                    (_c = event_9.preventDefault) === null || _c === void 0 ? void 0 : _c.call(event_9);
+                    (_d = event_9.preventDefault) === null || _d === void 0 ? void 0 : _d.call(event_9);
                     return this._processXAxisScrollingEvent(widget, event_9);
                 }
                 case WidgetNameConstants.Y_AXIS: {
@@ -2843,11 +2859,13 @@ var Event = /** @class */ (function () {
     };
     Event.prototype.touchEndEvent = function (e) {
         var _this = this;
-        var widget = this._findWidgetByEvent(e).widget;
+        var _a;
+        var widget = (_a = this._touchDownWidget) !== null && _a !== void 0 ? _a : this._findWidgetByEvent(e).widget;
+        var handled = false;
         if (widget !== null) {
             var event_10 = this._makeWidgetEvent(e, widget);
-            var name_10 = widget.getName();
-            switch (name_10) {
+            var name_9 = widget.getName();
+            switch (name_9) {
                 case WidgetNameConstants.MAIN: {
                     widget.dispatchEvent('mouseUpEvent', event_10);
                     if (this._startScrollCoordinate !== null) {
@@ -2870,7 +2888,8 @@ var Event = /** @class */ (function () {
                             animation_1.start();
                         }
                     }
-                    return true;
+                    handled = true;
+                    break;
                 }
                 case WidgetNameConstants.X_AXIS:
                 case WidgetNameConstants.Y_AXIS: {
@@ -2878,25 +2897,29 @@ var Event = /** @class */ (function () {
                     if (consumed) {
                         this._chart.updatePane(1 /* UpdateLevel.Overlay */);
                     }
+                    break;
                 }
             }
-            this._startScrollCoordinate = null;
-            this._lastScrollCoordinate = null;
-            this._prevYAxisRanges.clear();
-            this._xAxisStartScaleCoordinate = null;
-            this._xAxisStartScaleDistance = 0;
-            this._xAxisScale = 1;
-            this._yAxisStartScaleDistance = 0;
         }
-        return false;
+        this._touchDownWidget = null;
+        this._startScrollCoordinate = null;
+        this._lastScrollCoordinate = null;
+        this._prevYAxisRanges.clear();
+        this._xAxisStartScaleCoordinate = null;
+        this._xAxisStartScaleDistance = 0;
+        this._xAxisScale = 1;
+        this._yAxisStartScaleDistance = 0;
+        return handled;
     };
     Event.prototype.touchCancelEvent = function (e) {
-        var widget = this._findWidgetByEvent(e).widget;
+        var _a;
+        var widget = (_a = this._touchDownWidget) !== null && _a !== void 0 ? _a : this._findWidgetByEvent(e).widget;
         if (widget !== null) {
             var event_11 = this._makeWidgetEvent(e, widget);
             // notify the widget the gesture is over, same as a touch end
             widget.dispatchEvent('mouseUpEvent', event_11);
         }
+        this._touchDownWidget = null;
         this._startScrollCoordinate = null;
         this._lastScrollCoordinate = null;
         this._prevYAxisRanges.clear();
@@ -2965,17 +2988,19 @@ var Event = /** @class */ (function () {
         this._lastScrollCoordinate = { x: event.x, y: event.y };
         // Manually scaled y axes follow the vertical drag, shifted from their current range.
         var yAxes = widget.getPane().getYAxisComponents();
+        var widgetHeight = widget.getBounding().height;
+        var manualYAxisMoved = false;
         try {
             for (var yAxes_1 = __values(yAxes), yAxes_1_1 = yAxes_1.next(); !yAxes_1_1.done; yAxes_1_1 = yAxes_1.next()) {
                 var item = yAxes_1_1.value;
                 var yAxis = item;
                 if (!yAxis.getAutoCalcTickFlag() && yAxis.scrollZoomEnabled) {
                     (_b = event.preventDefault) === null || _b === void 0 ? void 0 : _b.call(event);
-                    if (dy !== 0) {
+                    if (dy !== 0 && widgetHeight > 0) {
                         var currentRange = yAxis.getRange();
                         var from = currentRange.from, to = currentRange.to, range = currentRange.range;
                         var distance = yAxis.reverse ? -dy : dy;
-                        var difRange = range * (distance / widget.getBounding().height);
+                        var difRange = range * (distance / widgetHeight);
                         var newFrom = from + difRange;
                         var newTo = to + difRange;
                         var newRealFrom = yAxis.valueToRealValue(newFrom, { range: currentRange });
@@ -2993,6 +3018,7 @@ var Event = /** @class */ (function () {
                             displayTo: newDisplayTo,
                             displayRange: newDisplayTo - newDisplayFrom
                         });
+                        manualYAxisMoved = true;
                     }
                 }
             }
@@ -3009,9 +3035,9 @@ var Event = /** @class */ (function () {
             store.startScroll();
             store.scroll(dx);
         }
-        else if (dy !== 0) {
+        else if (manualYAxisMoved) {
             // A purely vertical step only moved manual y axes; redraw them.
-            this._chart.layout({ update: true, buildYAxisTick: true });
+            this._chart.layout({ measureWidth: true, update: true, buildYAxisTick: true });
         }
     };
     Event.prototype._processXAxisScrollStartEvent = function (widget, event) {
@@ -16259,7 +16285,7 @@ var chartBaseId = 1;
  * @return {string}
  */
 function version() {
-    return '10.1.1-vfat.1';
+    return '10.1.1-vfat.2';
 }
 /**
  * Init chart instance
