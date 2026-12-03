@@ -1,6 +1,6 @@
 /**
      * @license
-     * KLineChart v10.1.1-vfat.2
+     * KLineChart v10.1.1-vfat.3
      * Copyright (c) 2019 lihu.
      * Licensed under Apache License 2.0 https://www.apache.org/licenses/LICENSE-2.0
      */
@@ -508,7 +508,7 @@ function logError(api, invalidParam, append) {
     log('%c😟 klinecharts error%c %s%s%s', 'padding:3px 4px;border-radius:2px;color:#ffffff;background-color:#F92855;', 'color:#F92855;', api, invalidParam, append );
 }
 function logTag() {
-    log('%c❤️ Welcome to klinecharts. Version is 10.1.1-vfat.2', 'border-radius:4px;border:dashed 1px #1677FF;line-height:70px;padding:0 20px;margin:16px 0;font-size:14px;color:#1677FF;', '', '', '', '');
+    log('%c❤️ Welcome to klinecharts. Version is 10.1.1-vfat.3', 'border-radius:4px;border:dashed 1px #1677FF;line-height:70px;padding:0 20px;margin:16px 0;font-size:14px;color:#1677FF;', '', '', '', '');
 }
 
 /**
@@ -1727,6 +1727,8 @@ var EventHandlerImp = /** @class */ (function () {
             return;
         }
         if (moveEvent.isTrusted && (moveEvent.buttons & 1) === 0) {
+            this._cancelClick = true;
+            this._resetClickTimeout();
             this._mouseUpHandler(moveEvent);
             return;
         }
@@ -2645,6 +2647,9 @@ var Event = /** @class */ (function () {
                 return this._processXAxisScrollingEvent(downWidget, this._makeWidgetEvent(e, downWidget));
             }
             case WidgetNameConstants.Y_AXIS: {
+                if (this._chart.getDrawPaneById(downWidget.getPane().getId()) === null) {
+                    return false;
+                }
                 return this._processYAxisScalingEvent(downWidget, this._makeWidgetEvent(e, downWidget));
             }
             case WidgetNameConstants.MAIN: {
@@ -2661,11 +2666,17 @@ var Event = /** @class */ (function () {
                     // Explicitly update overlay when event was consumed (e.g., continuous drawing)
                     this._chart.updatePane(1 /* UpdateLevel.Overlay */);
                 }
-                if (!consumed || downWidget.getForceCursor() === 'pointer') {
+                if (!consumed) {
                     var _a = this._findWidgetByEvent(e), hoveredPane = _a.pane, hoveredWidget = _a.widget;
                     if (hoveredWidget !== null && hoveredWidget.getName() === WidgetNameConstants.MAIN) {
                         var hoveredEvent = this._makeWidgetEvent(e, hoveredWidget);
                         crosshair = { x: hoveredEvent.x, y: hoveredEvent.y, paneId: hoveredPane === null || hoveredPane === void 0 ? void 0 : hoveredPane.getId() };
+                    }
+                }
+                else if (downWidget.getForceCursor() === 'pointer') {
+                    var _b = downWidget.getBounding(), width = _b.width, height = _b.height;
+                    if (event_3.x >= 0 && event_3.x <= width && event_3.y >= 0 && event_3.y <= height) {
+                        crosshair = { x: event_3.x, y: event_3.y, paneId: downWidget.getPane().getId() };
                     }
                 }
                 this._chart.getChartStore().setCrosshair(crosshair, { forceInvalidate: true });
@@ -2834,7 +2845,11 @@ var Event = /** @class */ (function () {
                     }
                     if (this._touchCoordinate !== null) {
                         (_c = event_9.preventDefault) === null || _c === void 0 ? void 0 : _c.call(event_9);
-                        chartStore.setCrosshair({ x: event_9.x, y: event_9.y, paneId: pane.getId() });
+                        var _e = this._findWidgetByEvent(e), hoveredPane = _e.pane, hoveredWidget = _e.widget;
+                        if (hoveredWidget !== null && hoveredWidget.getName() === WidgetNameConstants.MAIN) {
+                            var hoveredEvent = this._makeWidgetEvent(e, hoveredWidget);
+                            chartStore.setCrosshair({ x: hoveredEvent.x, y: hoveredEvent.y, paneId: hoveredPane === null || hoveredPane === void 0 ? void 0 : hoveredPane.getId() });
+                        }
                     }
                     else {
                         this._processMainScrollingEvent(widget, event_9);
@@ -2846,6 +2861,9 @@ var Event = /** @class */ (function () {
                     return this._processXAxisScrollingEvent(widget, event_9);
                 }
                 case WidgetNameConstants.Y_AXIS: {
+                    if (this._chart.getDrawPaneById(pane.getId()) === null) {
+                        return false;
+                    }
                     return this._processYAxisScalingEvent(widget, event_9);
                 }
             }
@@ -16280,7 +16298,7 @@ var chartBaseId = 1;
  * @return {string}
  */
 function version() {
-    return '10.1.1-vfat.2';
+    return '10.1.1-vfat.3';
 }
 /**
  * Init chart instance
